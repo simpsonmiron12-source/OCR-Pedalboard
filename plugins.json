@@ -1,0 +1,19 @@
+{
+  "company": "OCR Audio",
+  "companyCode": "Ocra",
+  "bundleIdPrefix": "com.ocraudio.pedalboard",
+  "suiteName": "OCR Pedalboard",
+  "version": "1.0.0",
+  "website": "",
+  "plugins": [
+    {
+      "number": 1,
+      "folder": "Pedalboard",
+      "name": "OCR Pedalboard",
+      "code": "Pdbd",
+      "version": "1.0.0",
+      "category": "Guitar",
+      "description": "30 guitar pedals (15 real-pedal models + 15 OCR originals) on a drag-and-drop board with parallel paths"
+    }
+  ]
+}

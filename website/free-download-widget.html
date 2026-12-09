@@ -1,0 +1,87 @@
+<!-- =====================================================================================
+  OCR Audio - FREE DOWNLOAD + LICENSE widget.   Drag an "Embed / HTML" block onto your Base44
+  page and paste this whole file into it.
+
+  Edit the 3 lines in OCR_WIDGET near the bottom:
+    endpoint  : https://YOUR-APP.base44.app/functions/getFreeLicense
+    plugin    : the name shown on the button
+    downloads : your installer links (leave "" to hide a button)
+  Use one widget per plugin page - every plugin uses the SAME license, so a person who
+  already has a key just gets it shown again.
+===================================================================================== -->
+<div class="ocra">
+  <style>
+    .ocra{--p:#a855ff;--p2:#5b1aa8;font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:460px;margin:24px auto;
+      padding:28px;border-radius:18px;background:radial-gradient(120% 120% at 20% 0%,#2a0f4d 0%,#0b0812 62%);color:#f3eeff;
+      border:1px solid #6d28d9;box-shadow:0 0 32px rgba(168,85,255,.38),inset 0 1px 0 rgba(255,255,255,.08);box-sizing:border-box}
+    .ocra *{box-sizing:border-box}
+    .ocra .brand{font-size:11px;letter-spacing:5px;color:#c77dff;font-weight:800}
+    .ocra h3{margin:2px 0 6px;font-size:24px;font-weight:900}
+    .ocra p{margin:0 0 16px;color:#c9b8ea;font-size:14px}
+    .ocra input{width:100%;padding:12px 14px;margin:0 0 10px;border-radius:10px;border:1px solid #4c2a7d;background:#120b1e;color:#fff;font-size:15px;outline:none}
+    .ocra input:focus{border-color:var(--p);box-shadow:0 0 0 3px rgba(168,85,255,.25)}
+    .ocra button,.ocra a.dl{display:block;width:100%;padding:13px;border:0;border-radius:10px;font-weight:900;font-size:16px;color:#fff;cursor:pointer;
+      text-align:center;text-decoration:none;letter-spacing:.5px;background:linear-gradient(180deg,var(--p),var(--p2));box-shadow:0 0 18px rgba(168,85,255,.5);margin-top:8px}
+    .ocra a.dl.alt{background:#1d1230;box-shadow:none;border:1px solid var(--p)}
+    .ocra button:disabled{opacity:.6;cursor:wait}
+    .ocra .key{font:800 22px ui-monospace,Consolas,monospace;letter-spacing:2px;text-align:center;padding:16px;margin:8px 0;border-radius:10px;
+      background:#120b1e;border:1px dashed var(--p);user-select:all;color:#fff}
+    .ocra .err{color:#ff7a9a;font-size:14px;margin-top:8px;min-height:1em}
+    .ocra small{display:block;color:#9d8bc0;margin-top:12px;font-size:12px;line-height:1.5}
+  </style>
+  <form class="ocra-form">
+    <div class="brand">OCR AUDIO</div>
+    <h3 class="title">Get it free</h3>
+    <p>Enter your email for a free <b>lifetime license</b>. One key unlocks every OCR Audio plugin.</p>
+    <input name="name" placeholder="Your name" autocomplete="name">
+    <input name="email" type="email" placeholder="you@example.com" required autocomplete="email">
+    <button type="submit" class="go">FREE DOWNLOAD</button>
+    <div class="err"></div>
+    <small>Your license is personal: it activates on one computer, yours, forever.</small>
+  </form>
+  <div class="ocra-done" style="display:none">
+    <div class="brand">OCR AUDIO</div>
+    <h3>You're licensed!</h3>
+    <p>Your lifetime license key (we've emailed it too):</p>
+    <div class="key"></div>
+    <button type="button" class="copy">COPY KEY</button>
+    <a class="dl win" target="_blank" rel="noopener">DOWNLOAD FOR WINDOWS</a>
+    <a class="dl alt mac" target="_blank" rel="noopener">DOWNLOAD FOR MAC</a>
+    <small>Install, open the plugin, click the license badge, paste your key and press Activate.
+      It unlocks every OCR Audio plugin on that computer, forever. Keep your key - it's yours only.</small>
+  </div>
+  <script>
+  (function () {
+    var OCR_WIDGET = {
+      endpoint:  "https://YOUR-APP.base44.app/functions/getFreeLicense",
+      plugin:    "OCR Pedalboard",
+      downloads: { windows: "https://YOUR-SITE/OCR-Pedalboard-Bundle-Setup.exe", mac: "https://YOUR-SITE/OCR-Pedalboard-Bundle.pkg" }
+    };
+    var root = (document.currentScript && document.currentScript.closest(".ocra")) || document.querySelector(".ocra");
+    var form = root.querySelector(".ocra-form"), done = root.querySelector(".ocra-done"), err = root.querySelector(".err");
+    root.querySelector(".title").textContent = "Get " + OCR_WIDGET.plugin + " free";
+    [["win", OCR_WIDGET.downloads.windows], ["mac", OCR_WIDGET.downloads.mac]].forEach(function (d) {
+      var a = root.querySelector("a." + d[0]); if (d[1]) a.href = d[1]; else a.style.display = "none"; });
+    form.addEventListener("submit", function (e) {
+      e.preventDefault();
+      var btn = form.querySelector(".go"); btn.disabled = true; btn.textContent = "MAKING YOUR LICENSE..."; err.textContent = "";
+      fetch(OCR_WIDGET.endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: form.email.value, name: form.name.value }) })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (!d.ok) throw new Error(d.message || "Something went wrong.");
+        root.querySelector(".key").textContent = d.license_key;
+        form.style.display = "none"; done.style.display = "block";
+      })
+      .catch(function (x) { err.textContent = (x && x.message && x.message !== "Failed to fetch") ? x.message
+                                              : "Couldn't reach the license system. Please try again in a minute."; })
+      .finally(function () { btn.disabled = false; btn.textContent = "FREE DOWNLOAD"; });
+    });
+    root.querySelector(".copy").addEventListener("click", function () {
+      var k = root.querySelector(".key").textContent, b = this;
+      (navigator.clipboard ? navigator.clipboard.writeText(k) : Promise.reject()).then(function () { b.textContent = "COPIED!"; },
+        function () { b.textContent = "SELECT THE KEY AND PRESS CTRL+C"; });
+    });
+  })();
+  </script>
+</div>

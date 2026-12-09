@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>OCR Audio - License Keys</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  body{margin:0;background:radial-gradient(120% 80% at 20% 0%,#2a0f4d,#07060b 60%);color:#f3eeff;font:15px/1.5 system-ui,Segoe UI,sans-serif;min-height:100vh}
+  main{max-width:760px;margin:0 auto;padding:36px 22px}
+  h1{margin:0;font-size:30px;letter-spacing:.5px} h1 span{color:#c77dff}
+  h2{font-size:17px;margin:28px 0 8px;color:#c77dff}
+  .card{background:#120b1e;border:1px solid #4c2a7d;border-radius:14px;padding:18px;box-shadow:0 0 24px rgba(168,85,255,.18)}
+  input,textarea{width:100%;box-sizing:border-box;background:#07060b;color:#fff;border:1px solid #4c2a7d;border-radius:8px;padding:10px;font:13px ui-monospace,Consolas,monospace}
+  textarea{height:92px;resize:vertical}
+  button{background:linear-gradient(180deg,#a855ff,#5b1aa8);color:#fff;border:0;border-radius:9px;padding:11px 18px;font-weight:800;cursor:pointer;margin:8px 8px 0 0;box-shadow:0 0 14px rgba(168,85,255,.45)}
+  button.ghost{background:#1d1230;box-shadow:none;border:1px solid #6d28d9}
+  .warn{background:#3a0d1d;border:1px solid #ff5c8a;border-radius:10px;padding:10px 14px;margin:12px 0;color:#ffd2de}
+  .ok{color:#7dffb0;font-weight:700} small{color:#a796c7} code{color:#e3c8ff}
+  #out{display:none}
+</style></head>
+<body><main>
+<h1>OCR Audio <span>License Keys</span></h1>
+<p>Run this <b>once</b>. It makes the signing key that proves a license came from you. Your plugins will only accept licenses signed by it.
+Everything happens inside this browser tab - nothing is uploaded anywhere.</p>
+
+<div class="card">
+  <h2 style="margin-top:0">1. Your Base44 activation address</h2>
+  <input id="url" placeholder="https://YOUR-APP.base44.app/functions/activateLicense">
+  <small>Your site's address + <code>/functions/activateLicense</code>. Find it in Base44: Dashboard &rarr; Code &rarr; Functions &rarr; activateLicense.</small>
+  <div>
+    <button id="gen">MAKE NEW KEYS</button>
+    <button class="ghost" id="loadBtn">I ALREADY HAVE A BACKUP FILE</button>
+    <input type="file" id="load" accept=".json" style="display:none">
+  </div>
+</div>
+
+<div id="out">
+  <h2>2. Save your backup <span class="ok">(do this first!)</span></h2>
+  <div class="card">
+    <button id="dlBackup">DOWNLOAD BACKUP FILE</button>
+    <div class="warn">Keep <b>OCR-Audio-license-keys-BACKUP.json</b> somewhere private (USB stick, password manager). Never upload it to your website or share it.
+      If it's lost you can't make new keys that your already-released plugins accept.</div>
+  </div>
+
+  <h2>3. Base44 secret</h2>
+  <div class="card">
+    In Base44: Dashboard &rarr; <b>Secrets</b> &rarr; add a secret named <code>OCRA_PRIVATE_KEY</code> with this value:
+    <textarea id="priv" readonly></textarea>
+    <button class="ghost" id="copyPriv">COPY</button>
+  </div>
+
+  <h2>4. Plugin file</h2>
+  <div class="card">
+    <button id="dlHeader">DOWNLOAD LicenseServerConfig.h</button>
+    <p>Put it in <code>OCR-Pedalboard\Source\ocr_licensing\</code> (replace the old one), then run <b>BUILD EVERYTHING</b>.
+    Use the same file in every future OCR Audio plugin.</p>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let pkcs8B64 = "", nHex = "", eHex = "";
+
+const b64ToBytes = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+const bytesToB64 = (bytes) => { let s = ""; bytes.forEach(b => s += String.fromCharCode(b)); return btoa(s); };
+const b64urlToHex = (s) => Array.from(b64ToBytes(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)),
+                                     b => b.toString(16).padStart(2, "0")).join("").replace(/^0+/, "");
+const ALG = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+
+async function useKey(privateKey) {
+  pkcs8B64 = bytesToB64(new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey)));
+  const jwk = await crypto.subtle.exportKey("jwk", privateKey);
+  nHex = b64urlToHex(jwk.n); eHex = b64urlToHex(jwk.e);
+  $("priv").value = pkcs8B64;
+  $("out").style.display = "block";
+  $("out").scrollIntoView({ behavior: "smooth" });
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = name; a.click();
+}
+
+function header() {
+  const url = $("url").value.trim();
+  return `#pragma once
+
+// OCR Audio licensing - made by OCR-License-Keys.html. Shared by every OCR Audio plugin.
+// The public key can only CHECK licenses, never create them, so it is safe inside the plugins.
+
+namespace OCRLicenseServer
+{
+    inline constexpr const char* activateUrl = "${url}";
+    inline constexpr const char* publicKeyModulusHex = "${nHex}";
+    inline constexpr const char* publicKeyExponentHex = "${eHex}";
+    inline constexpr const char* websiteUrl = "";
+}
+`;
+}
+
+$("gen").onclick = async () => {
+  if (pkcs8B64 && !confirm("Make a NEW key? Plugins built with the old key would stop accepting new activations.")) return;
+  const pair = await crypto.subtle.generateKey({ ...ALG, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["sign", "verify"]);
+  await useKey(pair.privateKey);
+};
+$("loadBtn").onclick = () => $("load").click();
+$("load").onchange = async (ev) => {
+  try {
+    const data = JSON.parse(await ev.target.files[0].text());
+    const key = await crypto.subtle.importKey("pkcs8", b64ToBytes(data.private_key_pkcs8), ALG, true, ["sign"]);
+    if (data.activate_url && !$("url").value) $("url").value = data.activate_url;
+    await useKey(key);
+  } catch (e) { alert("That isn't a valid OCR Audio backup file."); }
+};
+$("dlBackup").onclick = () => download("OCR-Audio-license-keys-BACKUP.json",
+  JSON.stringify({ what: "OCR Audio license signing key - KEEP PRIVATE", created: new Date().toISOString(),
+                   activate_url: $("url").value.trim(), private_key_pkcs8: pkcs8B64, modulus_hex: nHex, exponent_hex: eHex }, null, 2));
+$("copyPriv").onclick = () => { navigator.clipboard.writeText(pkcs8B64); $("copyPriv").textContent = "COPIED!"; };
+$("dlHeader").onclick = () => {
+  if (!/^https?:\/\/.+\/functions\/activateLicense$/.test($("url").value.trim())) {
+    alert("Enter your Base44 activation address first (it ends with /functions/activateLicense)."); $("url").focus(); return; }
+  download("LicenseServerConfig.h", header());
+};
+</script>
+</main></body></html>

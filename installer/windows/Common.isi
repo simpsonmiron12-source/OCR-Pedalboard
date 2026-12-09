@@ -1,0 +1,212 @@
+; OCR Pedalboard - shared Windows installer setup (Inno Setup 6.3+). Included by the generated scripts in
+; <build>\installer\windows\ (Bundle.iss and one <Plugin>.iss per plug-in) - CMake writes those for you.
+;
+; Compile:  iscc /DSourceDir=<folder with the .vst3 bundles + OCRActivate.exe> /DOutputDir=<out> <generated .iss>
+; (the OCR Pedalboard Builder and the cloud build do this)
+;
+; Defines provided by the generated script: AppId ("{{GUID}"), AppName, AppVersion, OutputBase, KeyPageAfter, InstallerKind
+
+#ifndef SourceDir
+  #define SourceDir "..\..\..\dist\Windows"
+#endif
+#ifndef OutputDir
+  #define OutputDir "..\..\..\dist\Installers"
+#endif
+#ifndef RepoDir
+  #define RepoDir "."
+#endif
+
+[Setup]
+AppId={#AppId}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher=OCR Audio
+AppCopyright=Copyright (C) OCR Audio
+VersionInfoVersion={#AppVersion}
+VersionInfoCompany=OCR Audio
+VersionInfoDescription={#AppName} installer
+DefaultDirName={commoncf64}\VST3\OCR Audio
+DisableDirPage=yes
+DefaultGroupName=OCR Audio
+DisableProgramGroupPage=yes
+UninstallFilesDir={commonpf64}\OCR Audio\Uninstall\{#OutputBase}
+UninstallDisplayName={#AppName} by OCR Audio
+UninstallDisplayIcon={uninstallexe}
+OutputDir={#OutputDir}
+OutputBaseFilename={#OutputBase}
+SetupIconFile={#RepoDir}\installer\windows\ocr.ico
+WizardStyle=modern
+WizardImageFile={#RepoDir}\installer\windows\wizard_large.bmp,{#RepoDir}\installer\windows\wizard_large_2x.bmp
+WizardSmallImageFile={#RepoDir}\installer\windows\wizard_small.bmp,{#RepoDir}\installer\windows\wizard_small_2x.bmp
+LicenseFile={#RepoDir}\installer\EULA.txt
+Compression=lzma2/ultra64
+SolidCompression=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
+SetupLogging=yes
+
+[Messages]
+WelcomeLabel1=Welcome to {#AppName}
+WelcomeLabel2=This installs {#AppName} {#AppVersion} by OCR Audio as a VST3 plug-in in%n  Common Files\VST3\OCR Audio%n%nYou can enter your OCR Audio license key during setup - or skip it and activate later inside any plug-in.%n%nPlease close your DAW before continuing.
+
+[Files]
+; The activator runs the same licensing code as the plug-ins; it's only used during setup.
+Source: "{#SourceDir}\OCRActivate.exe"; DestDir: "{tmp}"; Flags: dontcopy
+
+[Code]
+var
+  KeyPage: TInputQueryWizardPage;
+  LicensingState: Integer;      // 0 = activated already, 1 = needs a key, 2 = licensing off in this build
+  ActivatedNow: Boolean;
+  CheckMsg: String;             // what the activator said about this computer (e.g. "activated - licensed to ...")
+
+function RunActivator(const Params: String; var Msg: String): Integer;
+var
+  Code: Integer;
+  OutFile: String;
+  S: AnsiString;
+begin
+  OutFile := ExpandConstant('{tmp}\ocr-activate-result.txt');
+  DeleteFile(OutFile);
+  // Run as the user who started setup, so the license lands in THEIR AppData (that's where the plug-ins look).
+  if not ExecAsOriginalUser(ExpandConstant('{tmp}\OCRActivate.exe'), Params + ' --out "' + OutFile + '"', '',
+                            SW_HIDE, ewWaitUntilTerminated, Code) then
+    Code := 99;
+  Msg := '';
+  if LoadStringFromFile(OutFile, S) then Msg := Trim(String(S));
+  Result := Code;
+end;
+
+function CleanKey(const K: String): String;
+var
+  I: Integer;
+  C: Char;
+  U: String;
+begin
+  Result := '';
+  U := Uppercase(K);
+  for I := 1 to Length(U) do
+  begin
+    C := U[I];
+    if ((C >= 'A') and (C <= 'Z')) or ((C >= '0') and (C <= '9')) or (C = '-') then Result := Result + C;
+  end;
+end;
+
+procedure InitializeWizard;
+var
+  Msg: String;
+begin
+  ExtractTemporaryFile('OCRActivate.exe');
+  LicensingState := RunActivator('--check', Msg);
+  if (LicensingState <> 0) and (LicensingState <> 2) then LicensingState := 1;
+  CheckMsg := Msg;
+
+#ifdef IsBundle
+  KeyPage := CreateInputQueryPage({#KeyPageAfter},
+    'Activate all your OCR Audio plug-ins',
+    'One key, entered once, activates every plug-in in this bundle',
+    'Type your OCR Audio license key (OCRA-XXXX-XXXX-XXXX). It is activated right now and applied to EVERY plug-in you are ' +
+    'installing - and to any OCR Audio plug-in you add later - so nobody has to type it again inside each plug-in.' + #13#10 + #13#10 +
+    'No key yet? Leave the box empty and click Next: everything installs as a full 30-day trial and you can activate later inside any plug-in.');
+#else
+  KeyPage := CreateInputQueryPage({#KeyPageAfter},
+    'Activate OCR Audio',
+    'Enter your license key - or skip and activate later',
+    'Type your OCR Audio license key (OCRA-XXXX-XXXX-XXXX). One key unlocks every OCR Audio plug-in on this computer.' + #13#10 + #13#10 +
+    'No key yet? Leave the box empty and click Next: the plug-ins run as a full 30-day trial and you can activate later inside any of them.');
+#endif
+  KeyPage.Add('License key:', False);
+end;
+
+// The license page is ALWAYS shown (so it's never a mystery where it went); what it says depends on the build:
+//   needs a key       -> enter the key, or leave empty to skip (30-day trial)
+//   already activated -> says so; Next, or enter a different key
+//   developer build   -> says no key is needed (plug-ins are unlocked) and how to make a licensed release
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = KeyPage.ID then
+  begin
+    KeyPage.Edits[0].Enabled := LicensingState <> 2;
+    if LicensingState = 0 then
+      KeyPage.SubCaptionLabel.Caption :=
+        'This computer is already activated (' + CheckMsg + '). Every OCR Audio plug-in you install is unlocked.' + #13#10 + #13#10 +
+        'Just click Next - or type a different license key to switch to it.'
+    else if LicensingState = 2 then
+      KeyPage.SubCaptionLabel.Caption :=
+        'No key needed: this installer was made from a DEVELOPER build, so every plug-in is already fully unlocked.' + #13#10 + #13#10 +
+        '(For customers: in the OCR Pedalboard Builder click LICENSE SETUP > Import from CompMan > APPLY, then Build RELEASE and build ' +
+        'the installer again - it will then ask for the OCRA key here and activate every plug-in.)';
+  end;
+  if CurPageID = wpFinished then
+  begin
+    if LicensingState = 0 then
+      WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 +
+        'License: ACTIVATED - every OCR Audio plug-in on this computer is unlocked. Open your DAW and go.'
+    else if LicensingState = 1 then
+      WizardForm.FinishedLabel.Caption := WizardForm.FinishedLabel.Caption + #13#10 + #13#10 +
+        'License: 30-day trial. To activate, click the badge at the top of any OCR plug-in and enter your key - it unlocks all of them at once.';
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  Key, Msg: String;
+begin
+  Result := True;
+  if CurPageID <> KeyPage.ID then Exit;
+  if LicensingState = 2 then Exit;      // developer build: nothing to activate
+  Key := CleanKey(KeyPage.Values[0]);
+  if Key = '' then Exit;   // skip: activate later
+  WizardForm.NextButton.Enabled := False;
+  try
+    if RunActivator('--key ' + Key, Msg) = 0 then
+    begin
+      ActivatedNow := True;
+      LicensingState := 0;
+      CheckMsg := 'activated now';
+      MsgBox(Msg, mbInformation, MB_OK);
+    end
+    else
+    begin
+      if Msg = '' then Msg := 'Activation failed.';
+      MsgBox(Msg + #13#10 + #13#10 + 'Correct the key and click Next again - or clear the box and click Next to skip and activate later.',
+             mbError, MB_OK);
+      Result := False;
+    end;
+  finally
+    WizardForm.NextButton.Enabled := True;
+  end;
+end;
+
+// Silent / managed installs: setup.exe /VERYSILENT /KEY=OCRA-XXXX-XXXX-XXXX
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Key, Msg: String;
+begin
+  if (CurStep = ssPostInstall) and WizardSilent and (LicensingState = 1) then
+  begin
+    Key := CleanKey(ExpandConstant('{param:KEY|}'));
+    if Key <> '' then RunActivator('--key ' + Key, Msg);
+  end;
+end;
+
+function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo,
+                         MemoGroupInfo, MemoTasksInfo: String): String;
+var
+  Lic: String;
+begin
+  if LicensingState = 0 then Lic := 'Activated on this computer'
+  else if LicensingState = 2 then Lic := 'Not required (developer build)'
+  else Lic := 'Not activated yet - 30-day trial, activate later inside any plug-in';
+  Result := 'Install to:' + NewLine + Space + ExpandConstant('{commoncf64}\VST3\OCR Audio') + NewLine + NewLine;
+  if MemoComponentsInfo <> '' then Result := Result + MemoComponentsInfo + NewLine + NewLine;
+  Result := Result + 'License:' + NewLine + Space + Lic;
+end;

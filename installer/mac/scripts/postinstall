@@ -1,0 +1,45 @@
+#!/bin/bash
+# OCR Pedalboard - license step at the end of the macOS installer.
+# Asks the logged-in user for their OCR Audio key (or Skip) and activates it with OCRActivate, which runs the
+# same licensing code as the plug-ins and saves ~/Library/OCR Audio/OCRAudio.license for every OCR plug-in.
+# Never fails the installation: any problem just means "activate later inside a plug-in".
+
+ACT="/Library/Application Support/OCR Audio/FX/OCRActivate"
+[ -x "$ACT" ] || exit 0
+[ "${COMMAND_LINE_INSTALL:-}" = "1" ] && exit 0            # `installer -pkg` from Terminal / MDM: no dialogs
+
+USER_NAME=$(stat -f%Su /dev/console 2>/dev/null)
+[ -z "$USER_NAME" ] || [ "$USER_NAME" = "root" ] || [ "$USER_NAME" = "loginwindow" ] && exit 0
+USER_ID=$(id -u "$USER_NAME")
+as_user() { launchctl asuser "$USER_ID" sudo -u "$USER_NAME" "$@"; }
+
+as_user "$ACT" --check >/dev/null 2>&1
+rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 2 ] && exit 0                    # already activated / licensing off in this build
+
+PROMPT='Enter your OCR Audio license key (OCRA-XXXX-XXXX-XXXX).
+
+One key unlocks every OCR Audio plug-in on this Mac.
+No key yet? Click Skip - the plug-ins run as a 30-day trial and you can activate later inside any of them.'
+
+while true; do
+    KEY=$(as_user osascript \
+        -e 'on run argv' \
+        -e 'text returned of (display dialog (item 1 of argv) default answer "" with title "OCR Audio - Activate" buttons {"Skip", "Activate"} default button "Activate" cancel button "Skip")' \
+        -e 'end run' "$PROMPT" 2>/dev/null) || exit 0
+    KEY=$(printf '%s' "$KEY" | tr -cd 'A-Za-z0-9-' | tr 'a-z' 'A-Z')
+    [ -z "$KEY" ] && exit 0
+
+    RESULT=$(as_user "$ACT" --key "$KEY" 2>/dev/null)
+    rc=$?
+    RESULT=$(printf '%s' "$RESULT" | head -1)
+    if [ "$rc" -eq 0 ]; then
+        as_user osascript -e 'on run argv' -e 'display dialog (item 1 of argv) with title "OCR Audio" buttons {"OK"} default button "OK"' \
+            -e 'end run' "$RESULT" >/dev/null 2>&1
+        exit 0
+    fi
+    CHOICE=$(as_user osascript -e 'on run argv' \
+        -e 'button returned of (display dialog (item 1 of argv) with title "OCR Audio - Activation failed" buttons {"Activate later", "Try again"} default button "Try again")' \
+        -e 'end run' "${RESULT:-Activation failed.}" 2>/dev/null)
+    [ "$CHOICE" = "Try again" ] || exit 0
+done

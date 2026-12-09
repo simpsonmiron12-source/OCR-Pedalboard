@@ -1,0 +1,25 @@
+// OCR Audio licenses - one row per customer. Admin-only: visitors can never read keys or emails.
+// To move a customer to a new computer: Dashboard -> Data -> OcrLicense -> clear machine_id.
+// To disable a key: set revoked = true.
+{
+  "name": "OcrLicense",
+  "type": "object",
+  "properties": {
+    "license_key":  { "type": "string", "description": "OCRA-XXXX-XXXX-XXXX" },
+    "email":        { "type": "string", "format": "email", "description": "Who the license belongs to" },
+    "name":         { "type": "string", "description": "Customer name" },
+    "machine_id":   { "type": "string", "description": "Computer it is locked to (empty = not activated yet)" },
+    "machine_name": { "type": "string", "description": "Computer name, for support" },
+    "activated_at": { "type": "string", "format": "date-time" },
+    "last_product": { "type": "string", "description": "Last plugin that activated with this key" },
+    "activations":  { "type": "number", "default": 0 },
+    "revoked":      { "type": "boolean", "default": false }
+  },
+  "required": ["license_key", "email"],
+  "rls": {
+    "create": { "user_condition": { "role": "admin" } },
+    "read":   { "user_condition": { "role": "admin" } },
+    "update": { "user_condition": { "role": "admin" } },
+    "delete": { "user_condition": { "role": "admin" } }
+  }
+}

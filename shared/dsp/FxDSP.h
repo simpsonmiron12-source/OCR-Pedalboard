@@ -1,0 +1,15 @@
+// FxSuite shared DSP core - umbrella header.
+#pragma once
+#include "Common.h"
+#include "EffectBase.h"
+#include "Filters.h"
+#include "Dynamics.h"
+#include "Oversampler.h"
+#include "Delay.h"
+#include "FFT.h"
+#include "Convolver.h"
+#include "Saturation.h"
+#include "Reverb.h"
+#include "PitchShift.h"
+#include "Helpers.h"
+#include "Extras.h"

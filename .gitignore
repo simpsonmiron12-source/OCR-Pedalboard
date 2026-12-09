@@ -1,0 +1,16 @@
+build/
+build-*/
+dist/
+build-logs/
+*.log
+.DS_Store
+.vs/
+.vscode/
+.idea/
+JUCE/
+__pycache__/
+
+# OCR Audio licence signing key - NEVER commit this
+license-server/data/
+**/signing_key.json
+*BACKUP*.json

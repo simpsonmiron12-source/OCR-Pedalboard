@@ -1,0 +1,55 @@
+Set up the OCR Audio license system on this site. Follow these instructions exactly and use my code word for word.
+Do not rewrite, "improve", shorten or convert the code. Plugins depend on it being exactly like this.
+
+=== 1. DATABASE ===
+Create an entity called OcrLicense with these fields:
+- license_key: text, required
+- email: email, required
+- name: text
+- machine_id: text
+- machine_name: text
+- activated_at: date-time
+- last_product: text
+- activations: number, default 0
+- revoked: boolean, default false
+SECURITY: only admins may read, create, update or delete OcrLicense records. Visitors and normal users get no access at all.
+(The backend functions use the service role, so they still work.)
+
+=== 2. BACKEND FUNCTION "getFreeLicense" ===
+Create a backend function named exactly getFreeLicense. It must be callable by visitors who are NOT logged in.
+Use this code exactly:
+
+----- BEGIN getFreeLicense -----
+{{GET_FUNCTION_CODE}}
+----- END getFreeLicense -----
+
+=== 3. BACKEND FUNCTION "activateLicense" ===
+Create a backend function named exactly activateLicense. It must be callable WITHOUT login. My audio plugins call it
+directly over HTTPS at {{SITE}}/functions/activateLicense, not from a browser.
+It needs the secret OCRA_PRIVATE_KEY. I will add that secret myself, so just tell me where to add it.
+Use this code exactly:
+
+----- BEGIN activateLicense -----
+{{ACTIVATE_FUNCTION_CODE}}
+----- END activateLicense -----
+
+=== 4. FREE DOWNLOAD SECTION ===
+On the {{PLUGIN}} download page, add a "Free Download" section in the OCR Audio style: deep purple and black, a glowing
+purple border, bold white text, rounded corners.
+- Small heading "OCR AUDIO", big title "Get {{PLUGIN}} free", and the text
+  "Enter your email for a free lifetime license. One key unlocks every OCR Audio plugin."
+- Inputs: "Your name" (optional) and "Email" (required). Big purple button: "FREE DOWNLOAD".
+- When the button is clicked:
+    1. Disable it and show "Making your license...".
+    2. const { data } = await base44.functions.invoke("getFreeLicense", { email, name });
+    3. If data.ok is true, replace the form with:
+         - the title "You're licensed!"
+         - data.license_key in a large monospace box, plus a COPY KEY button
+         - a "DOWNLOAD FOR WINDOWS" button linking to {{WIN}}
+         - a "DOWNLOAD FOR MAC" button linking to {{MAC}}
+         - the small text: "Install, open the plugin, click the license badge, paste your key and press Activate.
+           It unlocks every OCR Audio plugin on that computer, forever."
+    4. If data.ok is false or the call fails, show data.message in red under the button and re-enable it.
+
+=== 5. WHEN DONE ===
+Tell me the exact public URL of the activateLicense function, and where I add the secret OCRA_PRIVATE_KEY.

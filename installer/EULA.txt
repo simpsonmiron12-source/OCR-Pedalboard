@@ -1,0 +1,9 @@
+OCR AUDIO - END USER LICENSE AGREEMENT (PLACEHOLDER)
+
+Replace this text with your own license agreement before you release.
+It is shown in the Windows and macOS installers of every OCR Pedalboard plug-in.
+
+Summary of the OCR Audio license model:
+- One free lifetime license per person, for every OCR Audio plug-in, on one computer.
+- A 30-day full trial runs from the first launch; after that the plug-in is silent until activated.
+- Activation needs an internet connection once; after that the plug-ins work offline.

@@ -1,0 +1,189 @@
+# OCR Pedalboard cloud build (macOS only) - started from the OCR Pedalboard Builder ("2. Send to cloud"), or by pushing a
+# tag like v1.0.0. Windows is built on your own PC with the Builder.
+#   * every plug-in (or the ticked ones) compiled once as macOS universal (Apple Silicon + Intel), 6 Macs in parallel
+#   * pluginval on every plug-in
+#   * three sets of installers from that one build: Universal, Apple Silicon only, Intel only
+#     (each: the master bundle where the customer ticks plug-ins + one per plug-in, all with the license-key step)
+#   * published to the release "build-release" / "build-dev" (or the tag's release)
+# Secrets (optional): MACOS_CERT_P12, MACOS_CERT_PASSWORD, MACOS_DEV_ID_APP, MACOS_DEV_ID_INSTALLER, APPLE_ID,
+# APPLE_TEAM_ID, APPLE_APP_PASSWORD
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: "release = 30-day trial + OCR Audio license, dev = unlocked developer build"
+        required: false
+        default: release
+        type: choice
+        options: [ release, dev ]
+      plugins:
+        description: "Comma-separated plug-in folders (empty = all)"
+        required: false
+        default: ""
+  push:
+    tags: [ "v*" ]
+
+run-name: OCR Pedalboard ${{ github.event.inputs.flavor || 'release' }} build
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SHARDS: 1
+  FLAVOR: ${{ github.event.inputs.flavor || 'release' }}
+  PLUGINS: ${{ github.event.inputs.plugins || '' }}
+
+jobs:
+  # --------------------------------------------------------------------------------------------
+  build:
+    name: ${{ matrix.name }} ${{ matrix.shard }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS,   os: macos-15,       shard: 0 }
+    runs-on: ${{ matrix.os }}
+    env:
+      DEVFLAG: ${{ (github.event.inputs.flavor == 'dev') && 'ON' || 'OFF' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Plug-ins for this shard
+        id: shard
+        shell: bash
+        run: |
+          list=$(python3 scripts/shard.py ${{ matrix.shard }} $SHARDS "$PLUGINS")
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "Building: ${list:-<nothing in this shard>}"
+
+      - name: Configure (macOS universal)
+        if: steps.shard.outputs.list != ''
+        run: |
+          brew list ninja >/dev/null 2>&1 || brew install ninja
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=10.13 -DFX_DEVELOPER_BUILD=$DEVFLAG "-DFX_PLUGINS=${{ steps.shard.outputs.list }}"
+
+      - name: Build
+        if: steps.shard.outputs.list != ''
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Collect
+        if: steps.shard.outputs.list != ''
+        shell: bash
+        run: |
+          mkdir -p dist
+          find build -maxdepth 5 -path "*_artefacts/Release/VST3/*.vst3" -prune -exec cp -R {} dist/ \;
+          mkdir -p dist/Standalone
+          find build -maxdepth 5 -path "*_artefacts/Release/Standalone/*" \( -name "*.exe" -o -name "*.app" \) -prune -exec cp -R {} dist/Standalone/ \;
+          cp build/OCRActivate_artefacts/Release/OCRActivate dist/
+          ls dist
+
+      - name: "Check: every Mac binary is universal (Apple Silicon AND Intel)"
+        if: steps.shard.outputs.list != ''
+        run: |
+          for bin in dist/*.vst3/Contents/MacOS/* dist/Standalone/*.app/Contents/MacOS/* dist/OCRActivate; do
+            archs=$(lipo -archs "$bin"); echo "$bin: $archs"
+            case "$archs" in *arm64*x86_64*|*x86_64*arm64*) ;; *) echo "::error::$bin is not universal ($archs)"; exit 1 ;; esac
+          done
+
+      - name: pluginval
+        if: steps.shard.outputs.list != ''
+        shell: bash
+        run: |
+          curl -sSL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -o -q pv.zip -d pv; PV=pv/pluginval.app/Contents/MacOS/pluginval
+          for b in dist/*.vst3; do
+            echo "::group::$(basename "$b")"
+            "$PV" --strictness-level 5 --skip-gui-tests --validate-in-process --timeout-ms 300000 --validate "$b"
+            echo "::endgroup::"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: steps.shard.outputs.list != ''
+        with:
+          name: plugins-${{ matrix.name }}-${{ matrix.shard }}
+          path: dist
+          retention-days: 7
+
+  # --------------------------------------------------------------------------------------------
+  package-macos:
+    name: macOS installers (Universal + Apple Silicon + Intel)
+    needs: build
+    runs-on: macos-15
+    env:
+      MAC_NOTARIZE: ${{ secrets.APPLE_ID != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: plugins-macOS-*, path: dist/macOS, merge-multiple: true }
+      - name: Installer list for the selected plug-ins
+        run: cmake -S . -B build -DFX_INSTALLER_FILES_ONLY=ON "-DFX_PLUGINS=${PLUGINS//,/;}"
+      - name: Universal, Apple Silicon and Intel copies
+        run: |
+          [ -d dist/macOS ] || { echo "::error::No macOS plug-ins were built, so there is nothing to package (check the plug-ins list)."; exit 1; }
+          find dist/macOS -path "*/Contents/MacOS/*" -type f -exec chmod +x {} \;
+          chmod +x dist/macOS/OCRActivate tools/ci/*.sh
+          mv dist/macOS dist/universal
+          tools/ci/mac-thin.sh dist/universal dist/arm64 arm64
+          tools/ci/mac-thin.sh dist/universal dist/x86_64 x86_64
+      - name: Sign plug-ins (Developer ID, or ad-hoc)
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_DEV_ID_APP: ${{ secrets.MACOS_DEV_ID_APP }}
+        run: for a in universal arm64 x86_64; do tools/ci/mac-sign.sh dist/$a; done
+      - name: Build installers (bundle + one per plug-in, for each Mac type)
+        env:
+          MAC_INSTALLER_IDENTITY: ${{ secrets.MACOS_DEV_ID_INSTALLER }}
+        run: |
+          MODE=both; [ -n "$PLUGINS" ] && [[ "$PLUGINS" != *,* ]] && MODE=singles
+          for a in universal arm64 x86_64; do
+            PKG_ARCH=$a installer/mac/build-pkg.sh dist/$a dist/Installers build/installer/plugins.txt "$MODE" "$PLUGINS"
+          done
+          ls -la dist/Installers
+      - name: Notarize + staple (optional)
+        if: env.MAC_NOTARIZE == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ids=()
+          for pkg in dist/Installers/*.pkg; do
+            id=$(xcrun notarytool submit "$pkg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --output-format json | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
+            ids+=("$id|$pkg")
+          done
+          for e in "${ids[@]}"; do
+            xcrun notarytool wait "${e%%|*}" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+            xcrun stapler staple "${e#*|}"
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: installers-macOS, path: dist/Installers, retention-days: 7 }
+
+  # --------------------------------------------------------------------------------------------
+  publish:
+    name: Publish installers
+    needs: package-macos
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: installers-*, path: release, merge-multiple: true }
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REPO="${{ github.repository }}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then TAG="${{ github.ref_name }}"; else TAG="build-$FLAVOR"; fi
+          gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "$REPO" $([ "${{ github.ref_type }}" = "tag" ] || echo --prerelease) \
+              --title "OCR Pedalboard - $TAG" --notes "OCR Pedalboard macOS installers: Universal, Apple Silicon and Intel."
+          # replace files of the same name, keep installers of plug-ins that weren't rebuilt this time
+          gh release upload "$TAG" release/* --repo "$REPO" --clobber
+          gh release edit "$TAG" --repo "$REPO" --notes "OCR Pedalboard ($FLAVOR) - updated $(date -u '+%Y-%m-%d %H:%M UTC'). macOS-Universal = any Mac, macOS-AppleSilicon = M1/M2/M3/M4 only, macOS-Intel = Intel Macs only. Bundle installer = customer ticks plug-ins; every installer asks for the OCR Audio license key (or Skip). Run: ${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}"
